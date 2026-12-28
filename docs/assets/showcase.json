@@ -1,0 +1,156 @@
+{
+    "repo": "HengXin666/HX-AI-Review",
+    "identity": {
+        "verb": "在流过的 diff 行上钉审查旗",
+        "pose_key": "pin-review-notes-on-streaming-diff",
+        "motif": "stream",
+        "layout": "sticker",
+        "why": "AI review: 背景是横向流过的 diff 行, 主色取 diff 新增行的绿, 看板娘穿白大褂拿着审查板, 把一面旗钉在出问题的那一行上"
+    },
+    "palette": {
+        "bg": "#0a110e",
+        "card": "#121b17",
+        "line": "#24332c",
+        "fg": "#eef5f1",
+        "mute": "#9db0a7",
+        "a1": "#3ee08f",
+        "a2": "#ff7eb6",
+        "a3": "#58c4ff"
+    },
+    "sticker": "docs/assets/art/sticker.png",
+    "hero": {
+        "layout": "sticker",
+        "motif": "stream",
+        "sticker": "docs/assets/art/hero-sticker.png",
+        "kicker": "CONTEXT CR · CODE CR",
+        "title": "HX-AI-Review",
+        "tagline": "每次 push / PR, AI 审代码, 也审给 Agent 读的文档",
+        "slogan": "过时的上下文与有问题的行, 当场钉出来",
+        "chips": ["v0.3", "TypeScript · Node 22", "GitHub Actions", "Cloudflare D1 · R2"]
+    },
+    "features": {
+        "label": "HX-AI-Review 特性",
+        "cols": 2,
+        "items": [
+            {
+                "icon": "eye",
+                "title": "context CR",
+                "sub": "AGENTS · README · SKILL · docs",
+                "points": ["diff 让哪些上下文变成错的", "可附补丁, 推到 hx-ctx/patch-<sha>"]
+            },
+            {
+                "icon": "code",
+                "title": "code CR",
+                "sub": "新增行 · 删除行 · 意图卡",
+                "points": ["逻辑, 边界, 错误处理, 并发, 安全", "每条 PR 最多发表 5 条"]
+            },
+            {
+                "icon": "filter",
+                "title": "L0 确定性检查",
+                "sub": "HC-* · CX-* 六条规则",
+                "points": ["CI 里的 Error 只来自 L0", "AI 阶段只出 Warning 与补丁"]
+            },
+            {
+                "icon": "search",
+                "title": "finder -> verifier",
+                "sub": "pi SDK · 只读工具",
+                "points": ["每个候选在新会话里被尝试反驳", "只有 confirmed 才保留"]
+            },
+            {
+                "icon": "lock",
+                "title": "key 不落地",
+                "sub": "/init · 0600 临时文件",
+                "points": ["api_key 由 CF 按仓下发, 读后即删", "不进 $GITHUB_ENV, D1 与日志"]
+            },
+            {
+                "icon": "cloud",
+                "title": "CF 只管配置与存储",
+                "sub": "Worker · D1 · R2 · Pages",
+                "points": ["模型请求从 runner 直连, 不经 CF", "总览页登记仓库, 预算与驳回"]
+            }
+        ]
+    },
+    "flow": {
+        "label": "一次运行: checkout, init, L0, scope, finder -> verifier, 入库与回写",
+        "style": "pipeline",
+        "nodes": [
+            {
+                "title": "checkout",
+                "sub": "fetch-depth 0"
+            },
+            {
+                "title": "init",
+                "sub": "GET /init · mask key"
+            },
+            {
+                "title": "L0",
+                "sub": "仅 context · Error"
+            },
+            {
+                "title": "scope",
+                "sub": "AGENTS 链 / hunk"
+            },
+            {
+                "title": "finder -> verifier",
+                "sub": "pi 直连模型"
+            },
+            {
+                "title": "入库 + 回写",
+                "sub": "POST /runs · 评论"
+            }
+        ]
+    },
+    "terminal": {
+        "label": "context-cr 的真实输出: L0 查一个演示仓库, 再离线重放 code CR 黄金集 (replay, 不调模型)",
+        "title": "context-cr · 演示仓库 demo-api 与黄金集 v1 (replay)",
+        "columns": 1,
+        "blocks": [
+            {
+                "cmd": "node context-cr/src/cli.ts l0 --root demo-api --format findings | jq -r '.[] | \"\\(.severity) \\(.ruleId) \\(.path):\\(.line) \\(.message)\"'",
+                "out": [
+                    "error HC-CONTEXT src/api/AGENTS.md:1 src/api/AGENTS.md has no paired README.md",
+                    "warning CX-DEADREF AGENTS.md:4 Reference `src/legacy.ts` does not resolve to a tracked path",
+                    "warning CX-ORPHAN docs/old-notes.md:1 Document is not referenced by any README, AGENTS or other context file"
+                ]
+            },
+            {
+                "cmd": "node context-cr/src/cli.ts eval | jq -r \"$SUMMARY\"",
+                "out": [
+                    "replay v1: 10 cases, precision 1, 9 TP, 0 FP, 0 critical miss",
+                    "  breaking   3/3  ██████████████████",
+                    "  intent     1/1  ██████",
+                    "  security   1/1  ██████",
+                    "  stability  4/4  ████████████████████████"
+                ]
+            }
+        ]
+    },
+    "metrics_label": "HX-AI-Review 的几个数",
+    "metrics_sticker": false,
+    "metrics": [
+        {
+            "value": "141",
+            "label": "context-cr 测试全过"
+        },
+        {
+            "value": "10 / 10",
+            "label": "黄金集样例, 0 误报 (replay)"
+        },
+        {
+            "value": "6 条",
+            "label": "L0 确定性规则"
+        },
+        {
+            "value": "5 条",
+            "label": "每条 PR 最多发表的评论"
+        }
+    ],
+    "stats": {
+        "exclude": ["pnpm-lock.yaml", ".agents/*", "docs/assets/*", "assets/*", "*.png", "*.webp"],
+        "sticker": "docs/assets/art/sticker.png",
+        "labels": {
+            "title": "HX-AI-Review 进展",
+            "chart": "净代码行 (折线) 与提交 (柱), 时间轴从第一次提交到今天"
+        }
+    }
+}
