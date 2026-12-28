@@ -26,7 +26,8 @@
         "title": "HX-AI-Review",
         "tagline": "每次 push / PR, AI 审代码, 也审给 Agent 读的文档",
         "slogan": "过时的上下文与有问题的行, 当场钉出来",
-        "chips": ["v0.3", "TypeScript · Node 22", "GitHub Actions", "Cloudflare D1 · R2"]
+        "chips": ["v0.3", "TypeScript · Node 22", "GitHub Actions", "Cloudflare D1 · R2"],
+        "motif_opacity": 0.6
     },
     "features": {
         "label": "HX-AI-Review 特性",
@@ -101,12 +102,12 @@
         ]
     },
     "terminal": {
-        "label": "context-cr 的真实输出: L0 查一个演示仓库, 再离线重放 code CR 黄金集 (replay, 不调模型)",
+        "label": "context-cr 的真实输出: L0 查一个演示仓库, 再离线重放 code CR 黄金集 (replay, 不调模型); ROW 与 SUMMARY 是两段 jq 格式化",
         "title": "context-cr · 演示仓库 demo-api 与黄金集 v1 (replay)",
         "columns": 1,
         "blocks": [
             {
-                "cmd": "node context-cr/src/cli.ts l0 --root demo-api --format findings | jq -r '.[] | \"\\(.severity) \\(.ruleId) \\(.path):\\(.line) \\(.message)\"'",
+                "cmd": "node context-cr/src/cli.ts l0 --root demo-api --format findings | jq -r \"$ROW\"",
                 "out": [
                     "error HC-CONTEXT src/api/AGENTS.md:1 src/api/AGENTS.md has no paired README.md",
                     "warning CX-DEADREF AGENTS.md:4 Reference `src/legacy.ts` does not resolve to a tracked path",
@@ -133,8 +134,8 @@
             "label": "context-cr 测试全过"
         },
         {
-            "value": "10 / 10",
-            "label": "黄金集样例, 0 误报 (replay)"
+            "value": "9 / 9",
+            "label": "黄金集该报的全报出, 0 误报 (replay)"
         },
         {
             "value": "6 条",
