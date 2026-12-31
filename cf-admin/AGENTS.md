@@ -15,7 +15,7 @@ Cloudflare 侧代码. 设计见 [docs/architecture/cf-admin.md](../docs/architec
 - 新 provider 必须显式给单价; 任何出现但非法的字段 (数字, 协议, 仓库配置, /runs 载荷) 返回 400, 不静默变默认值或被忽略.
 - /runs 先完整校验再写 R2/D1; historical 发现不进入待处理列表.
 - 部署只走 `scripts/deploy.ts` (由 deploy-cf 工作流调用); `wrangler.toml` 只是本地模板, 不放真实 id.
-- 改 D1 结构只新增迁移文件, 不改已发布的迁移.
+- 改 D1 结构只新增迁移文件, 不改已发布的迁移. 迁移只走 expand/contract: 删表, 删列, 改名放在 expand 上线后的下一次发版, 文件写 `-- contract-of: NNNN`; 整表重建写 `-- lossless-rebuild: <表>`. 规则见 `scripts/migrations.ts` 与 [deploy-cf.md](../docs/tutorials/deploy-cf.md#升级与回滚).
 - 改接口同时改 [docs/reference/api/cf-admin.yaml](../docs/reference/api/cf-admin.yaml) 与 `test/worker.test.ts`.
 
 ## 验证

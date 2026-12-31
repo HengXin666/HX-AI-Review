@@ -56,7 +56,7 @@ Settings -> Secrets and variables -> Actions.
     - `target`: `all` (默认), 或只部署 `migrations`, `worker`. 三者都会先检查并在缺失时创建 D1 再应用迁移; 单独部署 `worker` 不会跳过迁移.
     - `provider-key-name`: 填 Worker secret 名 (例如 `PROVIDER_DEFAULT_KEY`) 时, 用 `HX_PROVIDER_API_KEY` 设置该 secret; 只在 `target` 为 `all` 或 `worker` 时有效. 填了名字但 `HX_PROVIDER_API_KEY` 为空, 或 target 不部署 Worker, 部署直接失败, 不会静默跳过. 留空则不动 secret. 自动部署不传这个字段.
 
-部署顺序: 先跑 typecheck 与测试; 创建或复用 D1, 生成带真实 database_id 与部署信息 (commit, 时间, 运行链接) 的 wrangler 配置; 应用 D1 迁移; 创建或复用 R2 bucket; 用 Vite 把总览页构建到 `cf-admin/.deploy/assets`; 部署 Worker (脚本 + 静态资源 + `workers_dev`); 再幂等重放一次 rule_results 回填 (补上迁移完成到新 Worker 生效之间旧 Worker 写入的命中); 最后按 `HX_OVERVIEW_DOMAIN` 注册 zone route. 运行摘要 (Summary) 会列出 Worker 地址 (即业务仓库的 `HX_CTX_ENDPOINT`) 与总览页地址.
+部署顺序: 先跑 typecheck 与测试 (含迁移守卫); 创建或复用 D1, 生成带真实 database_id 与部署信息 (commit, 时间, 运行链接) 的 wrangler 配置; 读 D1 已应用的迁移并做迁移规划; 有待应用迁移时记 Time Travel 书签; 记下当前生效的 Worker 版本; 应用 D1 迁移; 创建或复用 R2 bucket; 用 Vite 把总览页构建到 `cf-admin/.deploy/assets`; 部署 Worker (脚本 + 静态资源 + `workers_dev`); 对 `/healthz` 做冒烟测试; 再幂等重放一次 rule_results 回填 (补上迁移完成到新 Worker 生效之间旧 Worker 写入的命中); 最后按 `HX_OVERVIEW_DOMAIN` 注册 zone route. 运行摘要 (Summary) 会列出 Worker 地址 (即业务仓库的 `HX_CTX_ENDPOINT`), 总览页地址, 书签与恢复命令. 只读的几步 (迁移规划, 书签, 当前版本) 都排在第一次写入之前, 任何一步失败时线上原样不动.
 
 ### 实时通道的 Durable Object
 
@@ -76,11 +76,33 @@ new_sqlite_classes = ["RealtimeHub"]
 
 首次部署时 wrangler 会随 Worker 一起自动执行这个 DO 迁移, 无需手工操作. 回滚同样安全: 旧 Worker 代码里没有引用 `REALTIME` 绑定, 多出来的绑定不影响它运行.
 
-### 升级期间不停服
+### 升级与回滚
 
-迁移必须排在 Worker 之前, 这条顺序是服务可用的前提. 每个迁移只做加列 (带 DEFAULT) 或建表, 所以迁移跑完之前旧 Worker 照常服务, 迁移跑完之后旧 Worker 遇到新列也能插入 (由 DEFAULT 填充). 反过来先部署新 Worker 会让它查询还不存在的列, 这是唯一会中断的写法, 所以 `scripts/deploy.ts` 的 worker 与 all 都先应用迁移再部署.
+升级不丢数据, 失败自己回到上一版. 规则在 `cf-admin/scripts/migrations.ts`, 部署流程在 `cf-admin/scripts/deploy.ts`, 两者由 `cf-admin/test/migrations.test.ts` 与 `cf-admin/test/deploy.test.ts` 锁住.
 
-回滚同样安全: 旧 Worker 读新 schema 时, 多出来的列不影响 `SELECT *` 的映射, 未知的 kind 值由 `rows.ts` 兜底成 `context`.
+迁移只走 expand/contract. 迁移排在 Worker 之前, 所以迁移跑完到新 Worker 生效之间, 以及回滚之后, 旧 Worker 都跑在新结构上. 这要求每个迁移对旧代码只做加法:
+
+- expand: 建表, 加列 (带 DEFAULT 或可空), 加索引. 随新代码一起发.
+- contract: `DROP TABLE`, `DROP COLUMN`, `RENAME`. 只能在 expand 和不再读旧结构的代码已经上线之后, 在下一次发版里单独发, 文件里写 `-- contract-of: NNNN` 指向那个 expand 迁移.
+- SQLite 放宽 CHECK 只能整表重建 (建 `<表>_next`, 拷贝全部列, 删旧表, 改名). 这种迁移写 `-- lossless-rebuild: <表>`, 守卫只放行这一对 DROP 与 RENAME.
+- 0001-0016 发布在这条规则之前. 其中 `0003` 重建了 findings, `0010` 删了已经没人读的 `github_app`, `github_setup_states` 与 4 个旧安装列; 已发布的迁移不改, 守卫把它们当存量放行.
+
+`pnpm test` 里的守卫拦下没有注解的 DROP 或 RENAME (多行语句也算, 注释不算). 部署时还会再拦两种情况, 都在第一次写入之前:
+
+- D1 里有本提交没有的迁移: 库比代码新, 部署旧提交会让旧代码面对它不认识的结构. 想回到旧代码用下面的 Worker 回滚, 不要重新部署旧提交.
+- 同一次部署里 expand 和它的 contract 都待应用: 拒绝, contract 等下一次发版.
+
+迁移前记书签. 有待应用迁移时, 部署先跑 `wrangler d1 time-travel info <库> --json`, 拿不到书签就不迁移. 书签和恢复命令写进运行摘要:
+
+```sh
+wrangler d1 time-travel restore <库> --bookmark=<书签>
+```
+
+恢复会丢掉书签之后的所有写入, 所以部署不会自动恢复 D1; 优先写一个前向修复迁移. Time Travel 的保留期由 Cloudflare 套餐决定 (付费 30 天, 免费 7 天). 不把 `d1 export` 存成 Actions 产物: 本仓库公开, 产物所有登录用户都能下载, 库里有 token 哈希与运行数据.
+
+Worker 失败自动回滚. 部署前记下当前承载全部流量的 Worker 版本. `wrangler deploy` 失败, 或新版本的 `/healthz` 连续 5 次 (间隔 3 秒) 不返回 `{"status":"ok"}`, 部署脚本跑 `wrangler rollback <上一版本>`, 工作流标红, 后面的回填, secret 与 route 都不再执行. 首次部署没有上一版本, 摘要会写明. 因为迁移只做加法, 回滚 Worker 不需要恢复 D1. 冒烟地址取部署输出里的 `*.workers.dev`, 没有时用 `HX_OVERVIEW_URL`.
+
+会断什么: Worker 换版本时, 实时通道 (`/api/live`) 的 WebSocket 会断开, 运行页由 `use-ledger.ts` 断线轮询并续传, 不丢事件.
 
 ## 4. 绑定自定义域名
 
