@@ -3,6 +3,9 @@ name: deploy-cf
 # Push to main that changes the overview frontend redeploys the Worker assets with the
 # repository's existing Cloudflare credentials. A full deploy (migrations-only, or resetting a
 # provider key) stays manual.
+# Lossless upgrade (scripts/deploy.ts, docs/tutorials/deploy-cf.md "升级与回滚"): the deploy refuses a D1 that is
+# newer than the commit or an expand shipped with its contract, records a D1 Time Travel bookmark before migrating,
+# and rolls the Worker back to the version it replaced when `wrangler deploy` or the /healthz smoke test fails.
 # Repository secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, optional HX_PROVIDER_API_KEY.
 # Repository variables (optional): HX_ACCESS_AUD, HX_ACCESS_TEAM_DOMAIN, HX_WORKER_NAME, HX_D1_NAME,
 # HX_R2_BUCKET, HX_OVERVIEW_DOMAIN, HX_OVERVIEW_URL.
@@ -48,7 +51,7 @@ jobs:
                   node-version: "24"
             - name: Install cf-admin dependencies
               run: pnpm install --frozen-lockfile --filter cf-admin...
-            - name: Typecheck and test before deploying
+            - name: Typecheck and test before deploying (test/migrations.test.ts enforces expand/contract)
               working-directory: cf-admin
               run: pnpm typecheck && pnpm test
             - name: Deploy
